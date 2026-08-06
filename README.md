@@ -170,14 +170,16 @@ native behaviour.
 cc-toast.ps1           the hook — shows the notification
 install-cc-toast.ps1   installer / uninstaller
 gif/                   animated GIF assets copied to ~/.claude/gif
+snd/                   notification .wav assets copied to ~/.claude/snd
 ```
 
 Installed to `%USERPROFILE%\.claude\`: `cc-toast.ps1`, `cc-toast.config.json`,
-`gif\`, and `cc-toast-state\` (per-session turn timestamps).
+`gif\`, `snd\`, and `cc-toast-state\` (per-session turn timestamps).
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
 
-The bundled `gif/done.gif` is an original animation generated for this project
-and is released under the same license — replace it with your own freely.
+The bundled `gif/done.gif` (an original animation) and `snd/notify.wav` (an
+original synthesized sound) are generated for this project and released under the
+same license — replace them with your own freely.

@@ -1,7 +1,7 @@
 ﻿# install-cc-toast.ps1 - set up Claude Code toast notifications on a new machine.
 #
-# Copy this file together with cc-toast.ps1 (and an optional gif\ folder of
-# animated GIFs) into the same folder, then run:
+# Copy this file together with cc-toast.ps1 (and optional gif\ and snd\ folders
+# of animated GIFs and notification sounds) into the same folder, then run:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\install-cc-toast.ps1
 #
 # Idempotent: safe to re-run. Nothing here needs administrator rights - every
@@ -23,6 +23,7 @@ $settings   = Join-Path $claudeDir 'settings.json'
 $configPath = Join-Path $claudeDir 'cc-toast.config.json'
 $stateDir   = Join-Path $claudeDir 'cc-toast-state'
 $gifDir     = Join-Path $claudeDir 'gif'
+$sndDir     = Join-Path $claudeDir 'snd'
 $aumidKey   = 'HKCU:\Software\Classes\AppUserModelId\ClaudeCode'
 $notifKey   = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings\ClaudeCode'
 $marker     = 'cc-toast.ps1'
@@ -105,6 +106,7 @@ if ($Uninstall) {
     if (Test-Path $target) { Remove-Item $target -Force; Write-Step 'removed cc-toast.ps1' }
     if (Test-Path $stateDir) { Remove-Item $stateDir -Recurse -Force; Write-Step 'removed cc-toast-state' }
     if (Test-Path $gifDir) { Remove-Item $gifDir -Recurse -Force; Write-Step 'removed gif' }
+    if (Test-Path $sndDir) { Remove-Item $sndDir -Recurse -Force; Write-Step 'removed snd' }
     # Config is left in place on purpose so a re-install keeps the user's sound
     # choices; pass -PurgeConfig alongside -Uninstall to drop it too.
     if ($PurgeConfig -and (Test-Path $configPath)) { Remove-Item $configPath -Force; Write-Step 'removed cc-toast.config.json' }
@@ -136,6 +138,18 @@ if (Test-Path $gifSource) {
     $gifs = @(Get-ChildItem $gifSource -Filter *.gif -File -ErrorAction SilentlyContinue)
     foreach ($g in $gifs) { Copy-Item $g.FullName (Join-Path $gifDir $g.Name) -Force }
     if ($gifs.Count -gt 0) { $gifCopied = $true; Write-Step "$($gifs.Count) GIF(s) -> $gifDir" }
+}
+
+# ------------------------------------------------ 1c. copy sound assets (if any)
+# Custom notification .wav files ship in a snd\ folder next to this installer and
+# are copied to ~/.claude/snd so the config can reference one portable path.
+$sndSource = Join-Path $PSScriptRoot 'snd'
+$sndCopied = $false
+if (Test-Path $sndSource) {
+    if (-not (Test-Path $sndDir)) { New-Item $sndDir -ItemType Directory -Force | Out-Null }
+    $wavs = @(Get-ChildItem $sndSource -Filter *.wav -File -ErrorAction SilentlyContinue)
+    foreach ($w in $wavs) { Copy-Item $w.FullName (Join-Path $sndDir $w.Name) -Force }
+    if ($wavs.Count -gt 0) { $sndCopied = $true; Write-Step "$($wavs.Count) sound(s) -> $sndDir" }
 }
 
 # ------------------------------------------------------- 2. register the AUMID
@@ -170,6 +184,8 @@ if (-not (Test-Path $configPath)) {
     # point at the portable ~/.claude/gif copy; otherwise stay on native toasts.
     $doneGif = Join-Path $gifDir 'done.gif'
     $useGif  = $gifCopied -and (Test-Path $doneGif)
+    $notifWav = Join-Path $sndDir 'notify.wav'
+    $useSnd   = $sndCopied -and (Test-Path $notifWav)
     $defaultConfig = [ordered]@{
         # "toast" = native Windows notification. "gif" = borderless popup that
         # plays an animated GIF; falls back to a toast for any event whose gif
@@ -185,8 +201,8 @@ if (-not (Test-Path $configPath)) {
         # a .wav path, a system sound ("asterisk"|"beep"|"exclamation"|"hand"|
         # "question"), or "ms-winsoundevent:Notification.IM" etc.
         sound = [ordered]@{
-            Stop         = $false   # completed - silent by default (can be bursty)
-            Notification = $true    # waiting for you - the one worth hearing
+            Stop         = if ($useSnd) { $notifWav } else { $false }
+            Notification = if ($useSnd) { $notifWav } else { $true }
             SubagentStop = $false   # subagent done - silent
         }
         showElapsed = $true
