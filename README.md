@@ -174,3 +174,6 @@ Installed to `%USERPROFILE%\.claude\`: `cc-toast.ps1`, `cc-toast.config.json`,
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+The bundled `gif/done.gif` is an original animation generated for this project
+and is released under the same license — replace it with your own freely.
