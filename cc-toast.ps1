@@ -66,9 +66,40 @@ if (Test-Path $configPath) {
     } catch { }
 }
 
-# Per-event sound decision, shared by both the native toast and the GIF popup.
-$playSound = $false
-try { $playSound = [bool]$config.sound.$Event } catch { }
+# ---- 2a. per-event sound (shared by native toast and GIF popup) -----------
+# cc-toast.config.json > sound.<Event> accepts:
+#   false / "" / "off"        -> silent
+#   true  / "default"         -> the default notification sound
+#   "C:\\path\\ding.wav"      -> your own .wav (played via SoundPlayer)
+#   "asterisk"|"beep"|"exclamation"|"hand"|"question" -> a built-in system sound
+#   "ms-winsoundevent:Notification.IM" -> a named Windows sound (toast-native;
+#                                          the GIF popup approximates it)
+function Get-SoundSpec($val) {
+    if ($val -is [bool]) { if ($val) { return @{ kind = 'default' } } else { return @{ kind = 'silent' } } }
+    $s = ("$val").Trim()
+    if (-not $s -or $s -ieq 'off' -or $s -ieq 'false') { return @{ kind = 'silent' } }
+    if ($s -ieq 'true' -or $s -ieq 'default')          { return @{ kind = 'default' } }
+    if ($s -like 'ms-winsoundevent:*')                 { return @{ kind = 'winsound'; value = $s } }
+    if ($s -match '\.wav$')                            { return @{ kind = 'wav'; value = $s } }
+    if (@('asterisk','beep','exclamation','hand','question') -contains $s.ToLower()) { return @{ kind = 'system'; value = $s.ToLower() } }
+    return @{ kind = 'default' }
+}
+# Play a resolved spec ourselves (used by the GIF popup always, and by the toast
+# path for kinds the toast's own <audio> can't express). -Sync blocks until a
+# .wav finishes, needed when the caller is about to exit (the toast process).
+function Invoke-SoundSpec($spec, [switch]$Sync) {
+    try {
+        switch ($spec.kind) {
+            'wav'      { $sp = New-Object System.Media.SoundPlayer $spec.value; if ($Sync) { $sp.PlaySync() } else { $sp.Play() } }
+            'system'   { $m = @{ asterisk=[System.Media.SystemSounds]::Asterisk; beep=[System.Media.SystemSounds]::Beep; exclamation=[System.Media.SystemSounds]::Exclamation; hand=[System.Media.SystemSounds]::Hand; question=[System.Media.SystemSounds]::Question }; $m[$spec.value].Play() }
+            'default'  { [System.Media.SystemSounds]::Asterisk.Play() }
+            'winsound' { [System.Media.SystemSounds]::Asterisk.Play() }
+        }
+    } catch { }
+}
+$soundVal = $null
+try { $soundVal = $config.sound.$Event } catch { }
+$soundSpec = Get-SoundSpec $soundVal
 
 # ---- 2b. animated-GIF popup helpers ---------------------------------------
 # Native toasts render only the first frame of a GIF, so when style = "gif" we
@@ -107,7 +138,7 @@ function Clear-GifSlot([int]$slot) {
         }
     } finally { $m.ReleaseMutex(); $m.Dispose() }
 }
-function Show-GifPopup([string]$gifPath, [string]$heading, [string]$body, [string]$sub, [int]$durationSec, [bool]$sound) {
+function Show-GifPopup([string]$gifPath, [string]$heading, [string]$body, [string]$sub, [int]$durationSec, $soundSpec) {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
 
@@ -162,7 +193,7 @@ function Show-GifPopup([string]$gifPath, [string]$heading, [string]$body, [strin
     if ($y -lt $wa.Top) { $y = $wa.Top + $margin }   # stacked past the top -> clamp
     $form.Location = New-Object System.Drawing.Point($x, $y)
 
-    if ($sound) { try { [System.Media.SystemSounds]::Asterisk.Play() } catch { } }
+    if ($soundSpec) { Invoke-SoundSpec $soundSpec }
 
     $timer.Start()
     try { [void]$form.ShowDialog() }
@@ -233,17 +264,18 @@ if ($style -eq 'gif') {
     if ($gifPath -and (Test-Path $gifPath)) {
         $dur = 6
         try { if ($config.gifDurationSec) { $dur = [int]$config.gifDurationSec } } catch { }
-        Show-GifPopup -gifPath $gifPath -heading $heading -body $labelLine -sub $cwd -durationSec $dur -sound $playSound
+        Show-GifPopup -gifPath $gifPath -heading $heading -body $labelLine -sub $cwd -durationSec $dur -soundSpec $soundSpec
         return
     }
 }
 
-# Native toast path. Per-event sound is silent by default so a burst of finished
-# sessions stays quiet; flip an event to $true in cc-toast.config.json to hear it.
-if ($playSound) {
-    $audioXml = '<audio src="ms-winsoundevent:Notification.Default" />'
-} else {
-    $audioXml = '<audio silent="true" />'
+# Native toast path. Sound is silent by default; see Get-SoundSpec for the
+# accepted cc-toast.config.json > sound.<Event> values. wav/system sounds can't
+# ride the toast's <audio>, so those show a silent toast and we play them below.
+switch ($soundSpec.kind) {
+    'default'  { $audioXml = '<audio src="ms-winsoundevent:Notification.Default" />' }
+    'winsound' { $audioXml = '<audio src="' + (ConvertTo-XmlText $soundSpec.value) + '" />' }
+    default    { $audioXml = '<audio silent="true" />' }
 }
 
 # NO click action. `vscode://file/<folder>` was tried and is destructive: the
@@ -283,3 +315,9 @@ $toast.Group = 'claude-code'
 # some other app happens to send.
 $aumid = 'ClaudeCode'
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show($toast)
+
+# wav/system sounds aren't expressible in the toast's <audio>, so play them
+# ourselves. -Sync keeps this process alive until a .wav finishes (a fired-and-
+# forgotten SoundPlayer.Play would be cut off when the hook process exits).
+if ($soundSpec.kind -eq 'wav')        { Invoke-SoundSpec $soundSpec -Sync }
+elseif ($soundSpec.kind -eq 'system') { Invoke-SoundSpec $soundSpec }

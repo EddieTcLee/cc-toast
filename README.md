@@ -80,11 +80,15 @@ Edit `%USERPROFILE%\.claude\cc-toast.config.json`. No need to touch the script.
   "gifDurationSec": 6,
 
   // per-event sound. silent by default so a burst of finished sessions
-  // stays quiet; the native toast uses ms-winsoundevent:Notification.Default,
-  // the GIF popup uses the system Asterisk sound.
+  // stays quiet. each event accepts:
+  //   false / "" / "off"       → silent
+  //   true  / "default"        → the default notification sound
+  //   "C:\\path\\ding.wav"     → your own .wav file
+  //   "asterisk" | "beep" | "exclamation" | "hand" | "question"  → a system sound
+  //   "ms-winsoundevent:Notification.IM"  → a named Windows sound
   "sound": {
     "Stop":         false,
-    "Notification": true,   // "waiting for you" — the one worth hearing
+    "Notification": true,            // e.g. "C:\\Users\\you\\.claude\\ding.wav"
     "SubagentStop": false
   },
 

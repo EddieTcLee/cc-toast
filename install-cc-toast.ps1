@@ -181,6 +181,9 @@ if (-not (Test-Path $configPath)) {
             SubagentStop = ''
         }
         gifDurationSec = 6          # keep under the hook timeout (15s)
+        # per-event sound. accepts: false/"" (silent), true/"default",
+        # a .wav path, a system sound ("asterisk"|"beep"|"exclamation"|"hand"|
+        # "question"), or "ms-winsoundevent:Notification.IM" etc.
         sound = [ordered]@{
             Stop         = $false   # completed - silent by default (can be bursty)
             Notification = $true    # waiting for you - the one worth hearing
